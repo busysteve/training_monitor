@@ -25,13 +25,23 @@ struct sigaction g_old_term {};
 struct sigaction g_old_hup {};
 
 void write_all(int fd, std::string_view data) {
+  // The tty is non-blocking so key polls do not stall. A full frame is larger
+  // than the pty buffer, and dropping the tail leaves only the first chart.
   while (!data.empty()) {
     const ssize_t n = ::write(fd, data.data(), data.size());
-    if (n < 0) {
-      if (errno == EINTR) continue;
-      return;
+    if (n > 0) {
+      data.remove_prefix(static_cast<std::size_t>(n));
+      continue;
     }
-    data.remove_prefix(static_cast<std::size_t>(n));
+    if (n < 0 && errno == EINTR) continue;
+    if (n == 0 || (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))) {
+      if (g_stop) return;
+      pollfd pfd{fd, POLLOUT, 0};
+      const int rc = ::poll(&pfd, 1, 50);
+      if (rc < 0 && errno != EINTR) return;
+      continue;
+    }
+    return;
   }
 }
 
