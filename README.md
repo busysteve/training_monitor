@@ -26,6 +26,6 @@ tail -f train.log | build/training_monitor
 build/training_monitor --demo
 ```
 
-`q` quits. `f` switches between the whole run and a recent window that keeps its own scale. `--once` reads the log to EOF and prints a single frame.
+`q` quits. `f` switches between the whole run and the last 100 samples, which keep their own scale. `--once` reads the log to EOF and prints a single frame.
 
 The screen uses color and braille, so a UTF-8 terminal is required.

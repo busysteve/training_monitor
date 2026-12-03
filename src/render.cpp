@@ -585,10 +585,11 @@ Window x_window(const Feed& feed, int plot_dots, bool follow) {
     }
   }
   if (!any) return {0, 1};
-  if (follow && densest != nullptr && plot_dots > 1 &&
-      static_cast<int>(densest->points.size()) > plot_dots) {
+  const int span = follow ? std::min(plot_dots, kFollowSamples) : plot_dots;
+  if (follow && densest != nullptr && span > 1 &&
+      static_cast<int>(densest->points.size()) > span) {
     const std::deque<Point>& points = densest->points;
-    xmin = points[points.size() - static_cast<std::size_t>(plot_dots)].x;
+    xmin = points[points.size() - static_cast<std::size_t>(span)].x;
     xmax = points.back().x;
   }
   return {xmin, xmax};

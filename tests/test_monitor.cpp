@@ -363,7 +363,8 @@ int main() {
     constexpr int kCols = 100;
     const int dots = (kCols - tmon::layout::kPlot) * 2;
     const tmon::Window shown = tmon::x_window(feed, dots, true);
-    CHECK(shown.xmin == 323);
+    CHECK(dots > tmon::kFollowSamples);
+    CHECK(shown.xmin == 401);
     CHECK(shown.xmax == 500);
     const tmon::Grid grid = tmon::draw(feed, 24, kCols, tmon::DrawOptions{true});
     const std::string expect =

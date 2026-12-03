@@ -65,8 +65,11 @@ struct Window {
   double xmax = 1;
 };
 
-// Shared horizontal window. Follow keeps the last plot_dots points of the
-// densest series; fit keeps every point.
+// Follow shows at most this many samples. A shorter run shows the whole run.
+constexpr int kFollowSamples = 100;
+
+// Shared horizontal window. Follow keeps the last samples of the densest
+// series, capped at kFollowSamples. Fit keeps every point.
 Window x_window(const Feed& feed, int plot_dots, bool follow);
 
 Grid draw(const Feed& feed, int rows, int cols, DrawOptions opt = {});

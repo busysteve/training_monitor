@@ -27,7 +27,7 @@ void usage(std::FILE* out) {
       "  training_monitor --demo     play a built-in sample\n"
       "  training_monitor --once     read stdin to EOF and print one frame\n"
       "\n"
-      "Keys: q quit, f switch between the whole run and the recent window.\n"
+      "Keys: q quit, f switch between the whole run and the last 100 samples.\n"
       "A sample line looks like:\n"
       "  2026-12-03 12:23:39.992 step 1470 loss 0.675612 lr 0.0002463955 grad_norm 0.184274\n",
       out);
