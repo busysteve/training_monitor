@@ -201,6 +201,90 @@ int main() {
     CHECK(tmon::delta_tone("loss", 0.01) == tmon::DeltaTone::Bad);
     CHECK(tmon::delta_tone("lr", -0.01) == tmon::DeltaTone::Neutral);
     CHECK(tmon::delta_tone("reward", 0.2) == tmon::DeltaTone::Good);
+    CHECK(tmon::delta_tone("recon", -0.01) == tmon::DeltaTone::Good);
+    CHECK(tmon::series_color("recon", 3) == 0x2DD4BFu);
+  }
+
+  {
+    tmon::Feed early;
+    early.ingest("step 1 loss 1");
+    early.ingest("step 2 loss 1");
+    CHECK(find_series(early, "recon") == nullptr);
+    early.ingest("step 3 loss 1 recon 0.5");
+    early.ingest("step 4 loss 1");
+    const tmon::Series* recon = find_series(early, "recon");
+    CHECK(recon != nullptr);
+    CHECK(recon->points.size() == 2);
+    CHECK(recon->points[0].x == 3);
+    CHECK(recon->points[0].y == 0.5);
+    CHECK(recon->points[1].x == 4);
+    CHECK(!std::isfinite(recon->points[1].y));
+    const tmon::Grid grid = tmon::draw(early, 28, 100, {});
+    const int row = title_row(grid, "recon");
+    CHECK(row >= 0);
+    const std::string title = grid.row_plain(row);
+    CHECK(title.find("0.5") != std::string::npos);
+    CHECK(title.find("off") != std::string::npos);
+  }
+
+  {
+    tmon::Feed feed;
+    for (int step = 0; step <= 8; ++step) {
+      std::string line = "step " + std::to_string(step) + " loss 1";
+      if (step < 3 || step > 5) line += " recon " + std::to_string(10 + step);
+      feed.ingest(line);
+    }
+    const tmon::Series* recon = find_series(feed, "recon");
+    const tmon::Series* loss = find_series(feed, "loss");
+    CHECK(recon != nullptr && loss != nullptr);
+    CHECK(loss->points.size() == 9);
+    CHECK(recon->points.size() == 9);
+    for (int step = 0; step <= 8; ++step) {
+      CHECK(recon->points[static_cast<std::size_t>(step)].x == step);
+      const bool present = step < 3 || step > 5;
+      CHECK(std::isfinite(recon->points[static_cast<std::size_t>(step)].y) == present);
+      if (present) CHECK(recon->points[static_cast<std::size_t>(step)].y == 10 + step);
+      CHECK(std::isfinite(loss->points[static_cast<std::size_t>(step)].y));
+    }
+    const tmon::Range range = tmon::y_limits(recon->points, 0, 8);
+    CHECK(range.lo > 9);
+    CHECK(range.lo < 10);
+    CHECK(range.hi > 18);
+    CHECK(range.hi < 19);
+    tmon::Feed scale;
+    scale.ingest("step 1 loss 1 recon 5");
+    scale.ingest("step 2 loss 1");
+    scale.ingest("step 3 loss 1 recon 6");
+    const tmon::Range scaled = tmon::y_limits(find_series(scale, "recon")->points, 0, 10);
+    CHECK(scaled.lo > 4);
+    CHECK(scaled.hi < 7);
+
+    const tmon::Grid grid = tmon::draw(feed, 32, 120, {});
+    const int recon_row = title_row(grid, "recon");
+    const int step_row = title_row(grid, "step");
+    CHECK(recon_row >= 0);
+    CHECK(step_row > recon_row);
+    CHECK(grid.row_plain(recon_row).find("off") == std::string::npos);
+    const int plot_cols = grid.cols - tmon::layout::kPlot;
+    const int dots = plot_cols * 2;
+    auto pixel = [&](double x) {
+      return static_cast<int>(std::lround((x / 8.0) * (dots - 1)));
+    };
+    const int gap_lo = pixel(2) + 3;
+    const int gap_hi = pixel(6) - 3;
+    bool gap_ink = false;
+    bool left_ink = false;
+    for (int row = recon_row + 1; row < step_row; ++row) {
+      for (int col = 0; col < plot_cols; ++col) {
+        const char32_t cp = grid.at(row, tmon::layout::kPlot + col).cp;
+        if (cp < 0x2800 || cp > 0x28FF) continue;
+        const int px = col * 2;
+        if (px >= gap_lo && px <= gap_hi) gap_ink = true;
+        if (px <= pixel(2)) left_ink = true;
+      }
+    }
+    CHECK(left_ink);
+    CHECK(!gap_ink);
   }
 
   {

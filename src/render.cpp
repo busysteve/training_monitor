@@ -364,8 +364,15 @@ void draw_chart(Grid& grid, int row, int plot_rows, const Series& series, const 
   int prev_x = 0;
   int prev_y = 0;
   bool any = false;
+  bool in_window = false;
   for (const Point& point : series.points) {
-    if (point.x < window.xmin || point.x > window.xmax || !std::isfinite(point.y)) {
+    if (point.x < window.xmin || point.x > window.xmax) {
+      have = false;
+      continue;
+    }
+    in_window = true;
+    // A non-finite sample is a gap. The next real value starts a new stroke.
+    if (!std::isfinite(point.y)) {
       have = false;
       continue;
     }
@@ -379,7 +386,8 @@ void draw_chart(Grid& grid, int row, int plot_rows, const Series& series, const 
     any = true;
   }
   if (!any) {
-    grid.text(row, layout::kPlot, grid.cols, "outside window", Style{layout::kMuted, layout::kBg, 0});
+    grid.text(row, layout::kPlot, grid.cols, in_window ? "off" : "outside window",
+              Style{layout::kMuted, layout::kBg, 0});
     return;
   }
 
@@ -480,9 +488,21 @@ void draw_panel(Grid& grid, int row, int height, const Series& series, const Win
 
   put(series.name, Style{series.color, layout::kBg, 1});
   if (!series.points.empty()) {
-    put("  ", Style{layout::kDim, layout::kBg, 0});
-    put(format_value(series.points.back().y), Style{layout::kFg, layout::kBg, 1});
-    if (series.points.size() >= 2) {
+    const bool live = std::isfinite(series.points.back().y);
+    const Point* latest = nullptr;
+    for (auto it = series.points.rbegin(); it != series.points.rend(); ++it) {
+      if (!std::isfinite(it->y)) continue;
+      latest = &(*it);
+      break;
+    }
+    const Style dim{layout::kDim, layout::kBg, 0};
+    put("  ", dim);
+    if (latest != nullptr) {
+      put(format_value(latest->y), live ? Style{layout::kFg, layout::kBg, 1} : dim);
+    }
+    if (!live) {
+      put("  off", Style{layout::kEof, layout::kBg, 1});
+    } else if (series.points.size() >= 2 && std::isfinite(series.points[series.points.size() - 2].y)) {
       const double delta = series.points.back().y - series.points[series.points.size() - 2].y;
       const DeltaTone tone = delta_tone(series.name, delta);
       std::uint32_t color = layout::kDim;
@@ -497,7 +517,6 @@ void draw_panel(Grid& grid, int row, int height, const Series& series, const Win
     }
     const RawRange raw = raw_limits(series, window);
     if (raw.any) {
-      const Style dim{layout::kDim, layout::kBg, 0};
       put("   min ", dim);
       put(format_value(raw.lo), dim);
       put("  max ", dim);

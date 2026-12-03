@@ -8,6 +8,8 @@ Live terminal charts for training logs. Each numeric field gets its own chart, a
 
 `step` is the shared x axis, and it is also drawn. Every other number on the line gets its own chart. A timestamp is optional when the rest of the line is only `name value` pairs. Other log lines are skipped.
 
+`recon` may be missing on some lines. Its chart stays up, breaks across the steps that omit it, and reads `off` until the field comes back.
+
 ## Build
 
 ```bash

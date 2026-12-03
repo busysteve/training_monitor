@@ -35,7 +35,7 @@ Range y_limits(const std::deque<Point>& points, double xmin, double xmax) {
 namespace {
 
 bool lower_is_better(const std::string& name) {
-  return name == "loss" || name == "eval_ce" || name == "best_eval_ce" ||
+  return name == "loss" || name == "recon" || name == "eval_ce" || name == "best_eval_ce" ||
          name == "perplexity" || name == "grad_norm" || name == "kl";
 }
 
@@ -52,6 +52,7 @@ DeltaTone delta_tone(const std::string& name, double delta) {
 
 std::uint32_t series_color(const std::string& name, int index) {
   if (name == "loss") return 0x3DDC97;
+  if (name == "recon") return 0x2DD4BF;
   if (name == "eval_ce" || name == "best_eval_ce") return 0x61AFEF;
   if (name == "perplexity") return 0xC678DD;
   if (name == "lr" || name == "learning_rate") return 0xE5C07B;
@@ -130,6 +131,11 @@ void Feed::ingest(std::string_view line) {
   }
   if (!sample.timestamp.empty()) timestamp_ = sample.timestamp;
 
+  bool saw_recon = false;
+  auto push_point = [&](Series& series, double y) {
+    if (series.points.size() >= kMaxPoints) series.points.pop_front();
+    series.points.push_back(Point{x, y});
+  };
   for (const Field& field : sample.fields) {
     Series* series = find(field.name);
     if (series == nullptr) {
@@ -139,8 +145,15 @@ void Feed::ingest(std::string_view line) {
       }
       series = &add(field.name);
     }
-    if (series->points.size() >= kMaxPoints) series->points.pop_front();
-    series->points.push_back(Point{x, field.value});
+    if (field.name == "recon") saw_recon = true;
+    push_point(*series, field.value);
+  }
+  // recon is logged only on some phases. A missing sample is a gap, so the
+  // stroke does not bridge the steps where the field was absent.
+  if (!saw_recon) {
+    if (Series* recon = find("recon")) {
+      push_point(*recon, std::numeric_limits<double>::quiet_NaN());
+    }
   }
   ++accepted_;
 }
