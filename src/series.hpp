@@ -53,11 +53,9 @@ class Feed {
   int skipped() const { return skipped_; }
   int hidden_series() const { return static_cast<int>(hidden_names_.size()); }
   bool eof() const { return eof_; }
-  bool has_step() const { return has_step_; }
-  double last_step() const { return last_step_; }
 
-  // Mean step/s from the first stamped step to the latest. Empty if unknown.
-  std::optional<double> step_rate() const;
+  // Accepted samples per second from the first timestamp to the latest.
+  std::optional<double> sample_rate() const;
 
   double xmin() const;
   double xmax() const;
@@ -72,10 +70,6 @@ class Feed {
   std::string timestamp_;
   std::int64_t first_ms_ = -1;
   std::int64_t last_ms_ = -1;
-  double first_step_ = 0;
-  double last_step_ = 0;
-  bool has_step_ = false;
-  bool step_started_ = false;
   int accepted_ = 0;
   int skipped_ = 0;
   bool eof_ = false;

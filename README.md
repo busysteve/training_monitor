@@ -6,9 +6,9 @@ Live terminal charts for training logs. Each numeric field gets its own chart, a
 2026-12-03 12:23:39.992 step 1470 loss 0.675612 lr 0.0002463955 grad_norm 0.184274
 ```
 
-`step` is the shared x axis, and it is also drawn. Every other number on the line gets its own chart. A timestamp is optional when the rest of the line is only `name value` pairs. Other log lines are skipped.
+Only lines that begin with a timestamp are read. Every numeric field on the line gets its own chart. `step` is ignored. The x axis counts accepted lines, starting at 1.
 
-`recon` may be missing on some lines. Its chart stays up, breaks across the steps that omit it, and reads `off` until the field comes back.
+A field that already has a chart and is missing from a later line keeps that chart. The stroke breaks across the gap and the title reads `off` until the field returns.
 
 ## Build
 

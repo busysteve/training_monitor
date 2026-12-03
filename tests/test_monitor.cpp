@@ -140,14 +140,19 @@ int main() {
     CHECK(!bare.sample);
 
     const auto pairs = tmon::parse_log_line("step 3 loss -1.25 lr 1.5e-4");
-    CHECK(pairs.sample.has_value());
-    CHECK(pairs.sample->fields.size() == 3);
-    CHECK(pairs.sample->fields[1].value == -1.25);
-    CHECK(std::abs(pairs.sample->fields[2].value - 0.00015) < 1e-12);
+    CHECK(!pairs.sample);
+    const auto dated = tmon::parse_log_line("1970-01-01 00:00:00 step 3 loss -1.25 lr 1.5e-4");
+    CHECK(dated.sample.has_value());
+    CHECK(dated.sample->fields.size() == 3);
+    CHECK(dated.sample->fields[1].value == -1.25);
+    CHECK(std::abs(dated.sample->fields[2].value - 0.00015) < 1e-12);
 
-    const auto colored = tmon::parse_log_line("\033[31mloss\033[0m 1.25");
+    const auto bare_color = tmon::parse_log_line("\033[31mloss\033[0m 1.25");
+    CHECK(!bare_color.sample);
+    const auto colored = tmon::parse_log_line("\033[31m1970-01-01 00:00:00 loss\033[0m 1.25");
     CHECK(colored.sample.has_value());
     CHECK(colored.sample->fields.size() == 1);
+    CHECK(colored.sample->fields[0].name == "loss");
     CHECK(colored.sample->fields[0].value == 1.25);
 
     const auto nonfinite = tmon::parse_log_line("1970-01-01 00:00:00 step 1 loss nan");
@@ -174,14 +179,13 @@ int main() {
     const tmon::Feed feed = sample_feed();
     CHECK(feed.accepted() == 14);
     CHECK(feed.skipped() == 0);
-    CHECK(feed.series().size() == 4);
-    CHECK(feed.has_step());
-    CHECK(feed.last_step() == 1600);
-    CHECK(feed.xmin() == 1470);
-    CHECK(feed.xmax() == 1600);
-    const auto rate = feed.step_rate();
+    CHECK(feed.series().size() == 3);
+    CHECK(find_series(feed, "step") == nullptr);
+    CHECK(feed.xmin() == 1);
+    CHECK(feed.xmax() == 14);
+    const auto rate = feed.sample_rate();
     CHECK(rate.has_value());
-    CHECK(std::abs(*rate - (130.0 / 475.628)) < 1e-9);
+    CHECK(std::abs(*rate - (13.0 / 475.628)) < 1e-9);
 
     const tmon::Series* loss = find_series(feed, "loss");
     const tmon::Series* lr = find_series(feed, "lr");
@@ -207,11 +211,11 @@ int main() {
 
   {
     tmon::Feed early;
-    early.ingest("step 1 loss 1");
-    early.ingest("step 2 loss 1");
+    early.ingest("1970-01-01 00:00:00 step 1 loss 1");
+    early.ingest("1970-01-01 00:00:01 step 2 loss 1");
     CHECK(find_series(early, "recon") == nullptr);
-    early.ingest("step 3 loss 1 recon 0.5");
-    early.ingest("step 4 loss 1");
+    early.ingest("1970-01-01 00:00:02 step 3 loss 1 recon 0.5");
+    early.ingest("1970-01-01 00:00:03 step 4 loss 1");
     const tmon::Series* recon = find_series(early, "recon");
     CHECK(recon != nullptr);
     CHECK(recon->points.size() == 2);
@@ -225,12 +229,23 @@ int main() {
     const std::string title = grid.row_plain(row);
     CHECK(title.find("0.5") != std::string::npos);
     CHECK(title.find("off") != std::string::npos);
+
+    tmon::Feed other;
+    other.ingest("1970-01-01 00:00:00 loss 1 lr 0.1");
+    other.ingest("1970-01-01 00:00:01 loss 2");
+    const tmon::Series* lr = find_series(other, "lr");
+    CHECK(lr != nullptr);
+    CHECK(lr->points.size() == 2);
+    CHECK(lr->points[0].y == 0.1);
+    CHECK(!std::isfinite(lr->points[1].y));
+    CHECK(find_series(other, "loss")->points.size() == 2);
+    CHECK(std::isfinite(find_series(other, "loss")->points[1].y));
   }
 
   {
     tmon::Feed feed;
     for (int step = 0; step <= 8; ++step) {
-      std::string line = "step " + std::to_string(step) + " loss 1";
+      std::string line = "1970-01-01 00:00:00 step " + std::to_string(step) + " loss 1";
       if (step < 3 || step > 5) line += " recon " + std::to_string(10 + step);
       feed.ingest(line);
     }
@@ -240,47 +255,46 @@ int main() {
     CHECK(loss->points.size() == 9);
     CHECK(recon->points.size() == 9);
     for (int step = 0; step <= 8; ++step) {
-      CHECK(recon->points[static_cast<std::size_t>(step)].x == step);
+      CHECK(recon->points[static_cast<std::size_t>(step)].x == step + 1);
       const bool present = step < 3 || step > 5;
       CHECK(std::isfinite(recon->points[static_cast<std::size_t>(step)].y) == present);
       if (present) CHECK(recon->points[static_cast<std::size_t>(step)].y == 10 + step);
       CHECK(std::isfinite(loss->points[static_cast<std::size_t>(step)].y));
     }
-    const tmon::Range range = tmon::y_limits(recon->points, 0, 8);
+    const tmon::Range range = tmon::y_limits(recon->points, feed.xmin(), feed.xmax());
     CHECK(range.lo > 9);
     CHECK(range.lo < 10);
     CHECK(range.hi > 18);
     CHECK(range.hi < 19);
     tmon::Feed scale;
-    scale.ingest("step 1 loss 1 recon 5");
-    scale.ingest("step 2 loss 1");
-    scale.ingest("step 3 loss 1 recon 6");
+    scale.ingest("1970-01-01 00:00:00 step 1 loss 1 recon 5");
+    scale.ingest("1970-01-01 00:00:01 step 2 loss 1");
+    scale.ingest("1970-01-01 00:00:02 step 3 loss 1 recon 6");
     const tmon::Range scaled = tmon::y_limits(find_series(scale, "recon")->points, 0, 10);
     CHECK(scaled.lo > 4);
     CHECK(scaled.hi < 7);
 
     const tmon::Grid grid = tmon::draw(feed, 32, 120, {});
     const int recon_row = title_row(grid, "recon");
-    const int step_row = title_row(grid, "step");
     CHECK(recon_row >= 0);
-    CHECK(step_row > recon_row);
+    CHECK(title_row(grid, "step") < 0);
     CHECK(grid.row_plain(recon_row).find("off") == std::string::npos);
     const int plot_cols = grid.cols - tmon::layout::kPlot;
     const int dots = plot_cols * 2;
     auto pixel = [&](double x) {
-      return static_cast<int>(std::lround((x / 8.0) * (dots - 1)));
+      return static_cast<int>(std::lround(((x - 1.0) / 8.0) * (dots - 1)));
     };
-    const int gap_lo = pixel(2) + 3;
-    const int gap_hi = pixel(6) - 3;
+    const int gap_lo = pixel(3) + 3;
+    const int gap_hi = pixel(7) - 3;
     bool gap_ink = false;
     bool left_ink = false;
-    for (int row = recon_row + 1; row < step_row; ++row) {
+    for (int row = recon_row + 1; row < grid.rows - 1; ++row) {
       for (int col = 0; col < plot_cols; ++col) {
         const char32_t cp = grid.at(row, tmon::layout::kPlot + col).cp;
         if (cp < 0x2800 || cp > 0x28FF) continue;
         const int px = col * 2;
         if (px >= gap_lo && px <= gap_hi) gap_ink = true;
-        if (px <= pixel(2)) left_ink = true;
+        if (px <= pixel(3)) left_ink = true;
       }
     }
     CHECK(left_ink);
@@ -289,12 +303,12 @@ int main() {
 
   {
     tmon::Feed feed;
-    feed.ingest("step 1 loss 0.5");
-    feed.ingest("step 2 loss 0.5");
+    feed.ingest("1970-01-01 00:00:00 step 1 loss 0.5");
+    feed.ingest("1970-01-01 00:00:01 step 2 loss 0.5");
     const tmon::Range flat = tmon::y_limits(find_series(feed, "loss")->points, 0, 10);
     CHECK(flat.lo < 0.5);
     CHECK(flat.hi > 0.5);
-    feed.ingest("step 3 loss 2");
+    feed.ingest("1970-01-01 00:00:02 step 3 loss 2");
     const tmon::Range wide = tmon::y_limits(find_series(feed, "loss")->points, 0, 10);
     CHECK(wide.hi > flat.hi);
     CHECK(wide.hi > 2);
@@ -305,13 +319,30 @@ int main() {
     feed.ingest("not a sample");
     feed.ingest("");
     feed.ingest("step 1 loss 1");
-    CHECK(feed.skipped() == 1);
+    feed.ingest("1970-01-01 00:00:00 step 1 loss 1");
+    feed.ingest("1970-01-01 00:00:01 step 2");
+    CHECK(feed.skipped() == 2);
     CHECK(feed.accepted() == 1);
+    CHECK(find_series(feed, "step") == nullptr);
+    CHECK(find_series(feed, "loss")->points.size() == 1);
+    CHECK(find_series(feed, "loss")->points[0].x == 1);
+  }
+
+  {
+    tmon::Feed named;
+    named.ingest("2026-12-03 12:00:00.000 early_stop step 10 best_step 8 best_eval_ce 1.5");
+    CHECK(named.accepted() == 1);
+    CHECK(find_series(named, "step") == nullptr);
+    CHECK(find_series(named, "best_step") != nullptr);
+    CHECK(find_series(named, "best_step")->points[0].x == 1);
+    CHECK(find_series(named, "best_step")->points[0].y == 8);
+    CHECK(find_series(named, "best_eval_ce") != nullptr);
+    CHECK(find_series(named, "best_eval_ce")->points[0].y == 1.5);
   }
 
   {
     tmon::Feed feed;
-    std::string line = "step 1";
+    std::string line = "1970-01-01 00:00:00 step 1";
     for (int i = 0; i < 20; ++i) line += " f" + std::to_string(i) + " 1";
     feed.ingest(line);
     CHECK(feed.series().size() == tmon::Feed::kMaxSeries);
@@ -321,18 +352,23 @@ int main() {
   {
     tmon::Feed feed;
     for (int i = 0; i < 500; ++i) {
-      feed.ingest("step " + std::to_string(i) + " loss " + std::to_string(i));
+      feed.ingest("1970-01-01 00:00:00 step " + std::to_string(i) + " loss " + std::to_string(i));
     }
     const tmon::Window follow = tmon::x_window(feed, 40, true);
     const tmon::Window fit = tmon::x_window(feed, 40, false);
-    CHECK(follow.xmax == 499);
-    CHECK(follow.xmin == 460);
-    CHECK(fit.xmin == 0);
-    CHECK(fit.xmax == 499);
+    CHECK(follow.xmax == 500);
+    CHECK(follow.xmin == 461);
+    CHECK(fit.xmin == 1);
+    CHECK(fit.xmax == 500);
     constexpr int kCols = 100;
     const int dots = (kCols - tmon::layout::kPlot) * 2;
+    const tmon::Window shown = tmon::x_window(feed, dots, true);
+    CHECK(shown.xmin == 323);
+    CHECK(shown.xmax == 500);
     const tmon::Grid grid = tmon::draw(feed, 24, kCols, tmon::DrawOptions{true});
-    const std::string expect = "x " + std::to_string(500 - dots) + "\u2013" "499";
+    const std::string expect =
+        "x " + std::to_string(static_cast<long long>(std::llround(shown.xmin))) + "\u2013" +
+        std::to_string(static_cast<long long>(std::llround(shown.xmax)));
     CHECK(grid.row_plain(0).find(expect) != std::string::npos);
   }
 
@@ -341,19 +377,18 @@ int main() {
     const tmon::Grid grid = tmon::draw(feed, 36, 120, {});
     const std::string header = grid.row_plain(0);
     CHECK(header.find("training monitor") != std::string::npos);
-    CHECK(header.find("step 1600") != std::string::npos);
+    CHECK(header.find("step") == std::string::npos);
     CHECK(header.find("14 samples") != std::string::npos);
-    CHECK(header.find("0.27 step/s") != std::string::npos);
-    CHECK(header.find("x 1470\u2013""1600") != std::string::npos);
+    CHECK(header.find("0.03 sample/s") != std::string::npos);
+    CHECK(header.find("x 1\u2013""14") != std::string::npos);
     CHECK(header.find("LIVE") != std::string::npos);
     const int loss_row = title_row(grid, "loss");
     const int lr_row = title_row(grid, "lr");
     const int grad_row = title_row(grid, "grad_norm");
-    const int step_row = title_row(grid, "step");
     CHECK(loss_row >= 0);
     CHECK(lr_row > loss_row);
     CHECK(grad_row > lr_row);
-    CHECK(step_row > grad_row);
+    CHECK(title_row(grid, "step") < 0);
     CHECK(grid.row_plain(loss_row).find("0.602236") != std::string::npos);
     int arrow = -1;
     for (int col = 0; col < grid.cols; ++col) {
@@ -376,10 +411,10 @@ int main() {
 
   {
     tmon::Feed feed;
-    feed.ingest("step 1 loss 100");
-    feed.ingest("step 2 loss 70");
-    feed.ingest("step 3 loss 30");
-    feed.ingest("step 4 loss 0");
+    feed.ingest("1970-01-01 00:00:00 step 1 loss 100");
+    feed.ingest("1970-01-01 00:00:01 step 2 loss 70");
+    feed.ingest("1970-01-01 00:00:02 step 3 loss 30");
+    feed.ingest("1970-01-01 00:00:03 step 4 loss 0");
     const tmon::Grid grid = tmon::draw(feed, 30, 90, {});
     const int mid = tmon::layout::kPlot + (90 - tmon::layout::kPlot) / 2;
     const int left = topmost_dot(grid, tmon::layout::kPlot, mid);

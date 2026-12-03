@@ -288,14 +288,10 @@ void draw_header(Grid& grid, const Feed& feed, const DrawOptions& opt, const Win
   };
 
   put("training monitor", Style{layout::kFg, layout::kHeaderBg, 1});
-  if (feed.has_step()) {
-    put("   step ", Style{layout::kDim, layout::kHeaderBg, 0});
-    put(format_value(feed.last_step()), Style{layout::kFg, layout::kHeaderBg, 1});
-  }
   put("   " + std::to_string(feed.accepted()) + (feed.accepted() == 1 ? " sample" : " samples"),
       Style{layout::kDim, layout::kHeaderBg, 0});
-  if (const std::optional<double> rate = feed.step_rate()) {
-    put("   " + format_rate(*rate) + " step/s", Style{layout::kDim, layout::kHeaderBg, 0});
+  if (const std::optional<double> rate = feed.sample_rate()) {
+    put("   " + format_rate(*rate) + " sample/s", Style{layout::kDim, layout::kHeaderBg, 0});
   }
   if (window != nullptr && feed.accepted() > 0) {
     put("   x " + format_x(window->xmin) + "\u2013" + format_x(window->xmax),
@@ -323,7 +319,7 @@ void draw_empty(Grid& grid) {
   center_text(grid, mid - 1, "waiting for training lines", Style{layout::kFg, layout::kBg, 0});
   center_text(grid, mid + 1, "pipe a log on stdin, or run training_monitor --demo",
               Style{layout::kDim, layout::kBg, 0});
-  center_text(grid, mid + 3, "step 1470 loss 0.67 lr 2.4e-4 grad_norm 0.18",
+  center_text(grid, mid + 3, "2026-12-03 12:23:39 loss 0.67 lr 2.4e-4 grad_norm 0.18",
               Style{layout::kMuted, layout::kBg, 0});
 }
 
@@ -608,12 +604,7 @@ Grid draw(const Feed& feed, int rows, int cols, DrawOptions opt) {
 
   std::vector<const Series*> order;
   order.reserve(feed.series().size());
-  const Series* step = nullptr;
-  for (const Series& series : feed.series()) {
-    if (series.name == "step") step = &series;
-    else order.push_back(&series);
-  }
-  if (step != nullptr) order.push_back(step);
+  for (const Series& series : feed.series()) order.push_back(&series);
 
   const int plot_cols = std::max(1, cols - layout::kPlot);
   const bool have_data = !order.empty();

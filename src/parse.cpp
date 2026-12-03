@@ -150,31 +150,17 @@ ParseResult parse_log_line(std::string_view line) {
     return result;
   }
 
-  Parsed parsed;
-  std::size_t index = 0;
-  const bool dated = tokens.size() >= 2 && is_date(tokens[0]) && is_time(tokens[1]);
-  if (dated) {
-    parsed.timestamp = tokens[0] + " " + tokens[1];
-    parsed.stamp_ms = stamp_to_ms(tokens[0], tokens[1]);
-    index = 2;
-  }
+  if (tokens.size() < 2 || !is_date(tokens[0]) || !is_time(tokens[1])) return result;
 
-  if (!dated) {
-    if (((tokens.size() - index) % 2) != 0) return result;
-    for (; index < tokens.size(); index += 2) {
-      double value = 0;
-      if (!is_ident(tokens[index]) || !parse_number(tokens[index + 1], value)) return result;
+  Parsed parsed;
+  parsed.timestamp = tokens[0] + " " + tokens[1];
+  parsed.stamp_ms = stamp_to_ms(tokens[0], tokens[1]);
+  for (std::size_t index = 2; index < tokens.size(); ++index) {
+    if (index + 1 >= tokens.size()) break;
+    double value = 0;
+    if (is_ident(tokens[index]) && parse_number(tokens[index + 1], value)) {
       parsed.fields.push_back(Field{tokens[index], value});
-    }
-  } else {
-    for (; index < tokens.size(); ++index) {
-      if (index + 1 < tokens.size()) {
-        double value = 0;
-        if (is_ident(tokens[index]) && parse_number(tokens[index + 1], value)) {
-          parsed.fields.push_back(Field{tokens[index], value});
-          ++index;
-        }
-      }
+      ++index;
     }
   }
 

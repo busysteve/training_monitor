@@ -102,41 +102,36 @@ void Feed::ingest(std::string_view line) {
   }
 
   const Parsed& sample = *parsed.sample;
-  double step = 0;
-  bool got_step = false;
+  bool chartable = false;
   for (const Field& field : sample.fields) {
-    if (field.name == "step") {
-      step = field.value;
-      got_step = true;
+    if (field.name != "step") {
+      chartable = true;
       break;
     }
   }
+  // step is the trainer's counter. It is not a series and not the x axis.
+  // A line that carries nothing else is ignored.
+  if (!chartable) return;
 
-  double x = 0;
-  if (got_step) {
-    if (!step_started_) {
-      first_step_ = step;
-      step_started_ = true;
-    }
-    last_step_ = step;
-    has_step_ = true;
-    x = step;
-  } else {
-    x = static_cast<double>(accepted_ + 1);
-  }
-
+  const double x = static_cast<double>(accepted_ + 1);
   if (sample.stamp_ms >= 0) {
     if (first_ms_ < 0) first_ms_ = sample.stamp_ms;
     last_ms_ = sample.stamp_ms;
   }
   if (!sample.timestamp.empty()) timestamp_ = sample.timestamp;
 
-  bool saw_recon = false;
   auto push_point = [&](Series& series, double y) {
     if (series.points.size() >= kMaxPoints) series.points.pop_front();
     series.points.push_back(Point{x, y});
   };
+  auto on_line = [&](const std::string& name) {
+    for (const Field& field : sample.fields) {
+      if (field.name == name) return true;
+    }
+    return false;
+  };
   for (const Field& field : sample.fields) {
+    if (field.name == "step") continue;
     Series* series = find(field.name);
     if (series == nullptr) {
       if (static_cast<int>(series_.size()) >= kMaxSeries) {
@@ -145,24 +140,20 @@ void Feed::ingest(std::string_view line) {
       }
       series = &add(field.name);
     }
-    if (field.name == "recon") saw_recon = true;
     push_point(*series, field.value);
   }
-  // recon is logged only on some phases. A missing sample is a gap, so the
-  // stroke does not bridge the steps where the field was absent.
-  if (!saw_recon) {
-    if (Series* recon = find("recon")) {
-      push_point(*recon, std::numeric_limits<double>::quiet_NaN());
-    }
+  // A field that already has a chart and is missing here is a gap, so the
+  // stroke does not bridge the samples where it was absent.
+  for (Series& series : series_) {
+    if (!on_line(series.name)) push_point(series, std::numeric_limits<double>::quiet_NaN());
   }
   ++accepted_;
 }
 
-std::optional<double> Feed::step_rate() const {
-  if (!has_step_ || first_ms_ < 0 || !(last_ms_ > first_ms_)) return std::nullopt;
-  if (!(last_step_ > first_step_)) return std::nullopt;
+std::optional<double> Feed::sample_rate() const {
+  if (accepted_ < 2 || first_ms_ < 0 || !(last_ms_ > first_ms_)) return std::nullopt;
   const double seconds = static_cast<double>(last_ms_ - first_ms_) / 1000.0;
-  return (last_step_ - first_step_) / seconds;
+  return static_cast<double>(accepted_ - 1) / seconds;
 }
 
 double Feed::xmin() const {

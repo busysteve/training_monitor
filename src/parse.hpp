@@ -24,8 +24,8 @@ struct ParseResult {
   std::optional<Parsed> sample;
 };
 
-// Metric lines are either a local timestamp plus name/value pairs (other words
-// on that line are ignored) or a line that is only name/value pairs.
+// A metric line begins with a local timestamp. Other words on the line are
+// ignored; each name/value pair is kept, including step.
 ParseResult parse_log_line(std::string_view line);
 
 }  // namespace tmon
