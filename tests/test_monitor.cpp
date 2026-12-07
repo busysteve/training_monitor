@@ -180,7 +180,10 @@ int main() {
     CHECK(feed.accepted() == 14);
     CHECK(feed.skipped() == 0);
     CHECK(feed.series().size() == 3);
+    CHECK(find_series(feed, "epoch") == nullptr);
     CHECK(find_series(feed, "step") == nullptr);
+    CHECK(feed.epoch().has_value() && *feed.epoch() == 2);
+    CHECK(feed.step().has_value() && *feed.step() == 1600);
     CHECK(feed.xmin() == 1);
     CHECK(feed.xmax() == 14);
     const auto rate = feed.sample_rate();
@@ -319,11 +322,15 @@ int main() {
     feed.ingest("not a sample");
     feed.ingest("");
     feed.ingest("step 1 loss 1");
-    feed.ingest("1970-01-01 00:00:00 step 1 loss 1");
-    feed.ingest("1970-01-01 00:00:01 step 2");
+    feed.ingest("1970-01-01 00:00:00 epoch 3 step 1 loss 1");
+    feed.ingest("1970-01-01 00:00:01 epoch 4 step 2");
+    feed.ingest("1970-01-01 00:00:02 epoch 5");
     CHECK(feed.skipped() == 2);
     CHECK(feed.accepted() == 1);
+    CHECK(find_series(feed, "epoch") == nullptr);
     CHECK(find_series(feed, "step") == nullptr);
+    CHECK(feed.epoch().has_value() && *feed.epoch() == 3);
+    CHECK(feed.step().has_value() && *feed.step() == 1);
     CHECK(find_series(feed, "loss")->points.size() == 1);
     CHECK(find_series(feed, "loss")->points[0].x == 1);
   }
@@ -350,27 +357,44 @@ int main() {
   }
 
   {
+    CHECK(tmon::next_follow_samples(0) == 100);
+    CHECK(tmon::next_follow_samples(100) == 1000);
+    CHECK(tmon::next_follow_samples(1000) == 10000);
+    CHECK(tmon::next_follow_samples(10000) == 0);
+    CHECK(tmon::next_follow_samples(42) == 0);
+
     tmon::Feed feed;
-    for (int i = 0; i < 500; ++i) {
+    for (int i = 0; i < 12000; ++i) {
       feed.ingest("1970-01-01 00:00:00 step " + std::to_string(i) + " loss " + std::to_string(i));
     }
-    const tmon::Window follow = tmon::x_window(feed, 40, true);
-    const tmon::Window fit = tmon::x_window(feed, 40, false);
-    CHECK(follow.xmax == 500);
-    CHECK(follow.xmin == 461);
-    CHECK(fit.xmin == 1);
-    CHECK(fit.xmax == 500);
-    constexpr int kCols = 100;
-    const int dots = (kCols - tmon::layout::kPlot) * 2;
-    const tmon::Window shown = tmon::x_window(feed, dots, true);
-    CHECK(dots > tmon::kFollowSamples);
-    CHECK(shown.xmin == 401);
-    CHECK(shown.xmax == 500);
-    const tmon::Grid grid = tmon::draw(feed, 24, kCols, tmon::DrawOptions{true});
-    const std::string expect =
-        "x " + std::to_string(static_cast<long long>(std::llround(shown.xmin))) + "\u2013" +
-        std::to_string(static_cast<long long>(std::llround(shown.xmax)));
-    CHECK(grid.row_plain(0).find(expect) != std::string::npos);
+    const tmon::Window fit = tmon::x_window(feed, 0);
+    const tmon::Window f100 = tmon::x_window(feed, 100);
+    const tmon::Window f1000 = tmon::x_window(feed, 1000);
+    const tmon::Window f10000 = tmon::x_window(feed, 10000);
+    CHECK(fit.xmin == 1 && fit.xmax == 12000);
+    CHECK(f100.xmin == 11901 && f100.xmax == 12000);
+    CHECK(f1000.xmin == 11001 && f1000.xmax == 12000);
+    CHECK(f10000.xmin == 2001 && f10000.xmax == 12000);
+
+    constexpr int kCols = 120;
+    const tmon::Grid g_fit = tmon::draw(feed, 24, kCols, tmon::DrawOptions{0});
+    CHECK(g_fit.row_plain(0).find("FIT") != std::string::npos);
+    CHECK(g_fit.row_plain(23).find("f follow 100") != std::string::npos);
+
+    const tmon::Grid g100 = tmon::draw(feed, 24, kCols, tmon::DrawOptions{100});
+    CHECK(g100.row_plain(0).find("FOLLOW 100") != std::string::npos);
+    CHECK(g100.row_plain(0).find("x 11901\u2013""12000") != std::string::npos);
+    CHECK(g100.row_plain(23).find("f follow 1000") != std::string::npos);
+
+    const tmon::Grid g1000 = tmon::draw(feed, 24, kCols, tmon::DrawOptions{1000});
+    CHECK(g1000.row_plain(0).find("FOLLOW 1000") != std::string::npos);
+    CHECK(g1000.row_plain(0).find("x 11001\u2013""12000") != std::string::npos);
+    CHECK(g1000.row_plain(23).find("f follow 10000") != std::string::npos);
+
+    const tmon::Grid g10000 = tmon::draw(feed, 24, kCols, tmon::DrawOptions{10000});
+    CHECK(g10000.row_plain(0).find("FOLLOW 10000") != std::string::npos);
+    CHECK(g10000.row_plain(0).find("x 2001\u2013""12000") != std::string::npos);
+    CHECK(g10000.row_plain(23).find("f fit") != std::string::npos);
   }
 
   {
@@ -378,7 +402,8 @@ int main() {
     const tmon::Grid grid = tmon::draw(feed, 36, 120, {});
     const std::string header = grid.row_plain(0);
     CHECK(header.find("training monitor") != std::string::npos);
-    CHECK(header.find("step") == std::string::npos);
+    CHECK(header.find("epoch 2") != std::string::npos);
+    CHECK(header.find("step 1600") != std::string::npos);
     CHECK(header.find("14 samples") != std::string::npos);
     CHECK(header.find("0.03 sample/s") != std::string::npos);
     CHECK(header.find("x 1\u2013""14") != std::string::npos);
@@ -389,6 +414,7 @@ int main() {
     CHECK(loss_row >= 0);
     CHECK(lr_row > loss_row);
     CHECK(grad_row > lr_row);
+    CHECK(title_row(grid, "epoch") < 0);
     CHECK(title_row(grid, "step") < 0);
     CHECK(grid.row_plain(loss_row).find("0.602236") != std::string::npos);
     int arrow = -1;

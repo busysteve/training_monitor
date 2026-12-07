@@ -49,6 +49,8 @@ class Feed {
 
   const std::vector<Series>& series() const { return series_; }
   const std::string& timestamp() const { return timestamp_; }
+  std::optional<double> epoch() const { return epoch_; }
+  std::optional<double> step() const { return step_; }
   int accepted() const { return accepted_; }
   int skipped() const { return skipped_; }
   int hidden_series() const { return static_cast<int>(hidden_names_.size()); }
@@ -68,6 +70,8 @@ class Feed {
   std::vector<Series> series_;
   std::vector<std::string> hidden_names_;
   std::string timestamp_;
+  std::optional<double> epoch_;
+  std::optional<double> step_;
   std::int64_t first_ms_ = -1;
   std::int64_t last_ms_ = -1;
   int accepted_ = 0;

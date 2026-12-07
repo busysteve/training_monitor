@@ -21,15 +21,16 @@ void usage(std::FILE* out) {
       "\n"
       "Read training log lines and draw one self-scaling chart per numeric field.\n"
       "Only lines that begin with a timestamp are read. Each numeric field gets\n"
-      "its own chart. step is ignored. The x axis is the sample number.\n"
+      "its own chart. epoch and step are shown in the header instead of charted.\n"
+      "The x axis is the sample number.\n"
       "\n"
       "  training_monitor            follow a log on stdin\n"
       "  training_monitor --demo     play a built-in sample\n"
       "  training_monitor --once     read stdin to EOF and print one frame\n"
       "\n"
-      "Keys: q quit, f switch between the whole run and the last 100 samples.\n"
+      "Keys: q quit, f cycle fit / follow 100 / 1000 / 10000 samples.\n"
       "A sample line looks like:\n"
-      "  2026-12-03 12:23:39.992 step 1470 loss 0.675612 lr 0.0002463955 grad_norm 0.184274\n",
+      "  2026-12-03 12:23:39.992 epoch 1 step 1470 loss 0.675612 lr 0.0002463955 grad_norm 0.184274\n",
       out);
 }
 
@@ -164,12 +165,12 @@ int run_live(bool demo) {
   if (demo) player.prime(feed);
 
   std::string pending;
-  bool follow = false;
+  int follow_samples = 0;
   bool dirty = true;
   for (;;) {
     if (dirty) {
       const tmon::Grid grid =
-          tmon::draw(feed, terminal.rows(), terminal.cols(), tmon::DrawOptions{follow});
+          tmon::draw(feed, terminal.rows(), terminal.cols(), tmon::DrawOptions{follow_samples});
       terminal.write_frame(grid.ansi());
       dirty = false;
     }
@@ -185,7 +186,7 @@ int run_live(bool demo) {
         if (key < 0) break;
         if (key == 'q' || key == 'Q' || key == 3) return 0;
         if (key == 'f' || key == 'F') {
-          follow = !follow;
+          follow_samples = tmon::next_follow_samples(follow_samples);
           dirty = true;
         }
         if (key == 12) dirty = true;

@@ -268,12 +268,13 @@ void draw_header(Grid& grid, const Feed& feed, const DrawOptions& opt, const Win
   const Style base{layout::kFg, layout::kHeaderBg, 0};
   fill_row(grid, 0, base);
 
-  const std::string mode = opt.follow ? "FOLLOW" : "FIT";
+  const bool following = opt.follow_samples > 0;
+  const std::string mode = following ? ("FOLLOW " + std::to_string(opt.follow_samples)) : "FIT";
   const std::string state = feed.eof() ? "EOF" : "LIVE";
   const int right_width = 1 + utf8_cols(mode) + 2 + utf8_cols(state) + 1;
   const int right_col = std::max(0, grid.cols - right_width);
-  const Style mode_style = opt.follow ? Style{layout::kFollow, layout::kHeaderBg, 1}
-                                      : Style{layout::kDim, layout::kHeaderBg, 0};
+  const Style mode_style = following ? Style{layout::kFollow, layout::kHeaderBg, 1}
+                                     : Style{layout::kDim, layout::kHeaderBg, 0};
   const Style state_style = feed.eof() ? Style{layout::kEof, layout::kHeaderBg, 1}
                                        : Style{layout::kLive, layout::kHeaderBg, 1};
   grid.text(0, right_col, grid.cols, " " + mode, mode_style);
@@ -288,6 +289,17 @@ void draw_header(Grid& grid, const Feed& feed, const DrawOptions& opt, const Win
   };
 
   put("training monitor", Style{layout::kFg, layout::kHeaderBg, 1});
+  if (feed.epoch().has_value() || feed.step().has_value()) {
+    std::string counter = "  ";
+    if (const std::optional<double> ep = feed.epoch()) {
+      counter += " epoch " + format_x(*ep);
+    }
+    if (const std::optional<double> st = feed.step()) {
+      counter += feed.epoch().has_value() ? "  step " : " step ";
+      counter += format_x(*st);
+    }
+    put(counter, Style{layout::kFg, layout::kHeaderBg, 0});
+  }
   put("   " + std::to_string(feed.accepted()) + (feed.accepted() == 1 ? " sample" : " samples"),
       Style{layout::kDim, layout::kHeaderBg, 0});
   if (const std::optional<double> rate = feed.sample_rate()) {
@@ -306,7 +318,8 @@ void draw_footer(Grid& grid, const Feed& feed, const DrawOptions& opt, int hidde
   if (grid.rows < 1) return;
   const Style dim{layout::kDim, layout::kBg, 0};
   fill_row(grid, grid.rows - 1, dim);
-  std::string text = opt.follow ? " q quit   f fit" : " q quit   f follow";
+  const int next = next_follow_samples(opt.follow_samples);
+  std::string text = next > 0 ? (" q quit   f follow " + std::to_string(next)) : " q quit   f fit";
   if (feed.eof()) text += "   feed closed";
   if (feed.skipped() > 0) text += "   " + std::to_string(feed.skipped()) + " skipped";
   const int hidden = feed.hidden_series() + hidden_panels;
@@ -566,7 +579,14 @@ std::string Grid::ansi() const { return ansi_from(*this, true); }
 
 std::string Grid::ansi_lines() const { return ansi_from(*this, false); }
 
-Window x_window(const Feed& feed, int plot_dots, bool follow) {
+int next_follow_samples(int current) {
+  if (current <= 0) return 100;
+  if (current == 100) return 1000;
+  if (current == 1000) return 10000;
+  return 0;
+}
+
+Window x_window(const Feed& feed, int follow_samples) {
   double xmin = 0;
   double xmax = 0;
   bool any = false;
@@ -585,11 +605,10 @@ Window x_window(const Feed& feed, int plot_dots, bool follow) {
     }
   }
   if (!any) return {0, 1};
-  const int span = follow ? std::min(plot_dots, kFollowSamples) : plot_dots;
-  if (follow && densest != nullptr && span > 1 &&
-      static_cast<int>(densest->points.size()) > span) {
+  if (follow_samples > 0 && densest != nullptr &&
+      static_cast<int>(densest->points.size()) > follow_samples) {
     const std::deque<Point>& points = densest->points;
-    xmin = points[points.size() - static_cast<std::size_t>(span)].x;
+    xmin = points[points.size() - static_cast<std::size_t>(follow_samples)].x;
     xmax = points.back().x;
   }
   return {xmin, xmax};
@@ -607,9 +626,8 @@ Grid draw(const Feed& feed, int rows, int cols, DrawOptions opt) {
   order.reserve(feed.series().size());
   for (const Series& series : feed.series()) order.push_back(&series);
 
-  const int plot_cols = std::max(1, cols - layout::kPlot);
   const bool have_data = !order.empty();
-  const Window window = x_window(feed, plot_cols * 2, opt.follow);
+  const Window window = x_window(feed, opt.follow_samples);
   draw_header(grid, feed, opt, have_data ? &window : nullptr);
 
   const int shown = visible_panels(rows, static_cast<int>(order.size()));

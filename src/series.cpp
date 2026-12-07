@@ -41,6 +41,8 @@ bool lower_is_better(const std::string& name) {
 
 bool higher_is_better(const std::string& name) { return name == "reward"; }
 
+bool is_header_counter(const std::string& name) { return name == "step" || name == "epoch"; }
+
 }  // namespace
 
 DeltaTone delta_tone(const std::string& name, double delta) {
@@ -104,12 +106,12 @@ void Feed::ingest(std::string_view line) {
   const Parsed& sample = *parsed.sample;
   bool chartable = false;
   for (const Field& field : sample.fields) {
-    if (field.name != "step") {
+    if (!is_header_counter(field.name)) {
       chartable = true;
       break;
     }
   }
-  // step is the trainer's counter. It is not a series and not the x axis.
+  // epoch and step are trainer counters shown in the header, not charted series.
   // A line that carries nothing else is ignored.
   if (!chartable) return;
 
@@ -131,7 +133,14 @@ void Feed::ingest(std::string_view line) {
     return false;
   };
   for (const Field& field : sample.fields) {
-    if (field.name == "step") continue;
+    if (field.name == "epoch") {
+      epoch_ = field.value;
+      continue;
+    }
+    if (field.name == "step") {
+      step_ = field.value;
+      continue;
+    }
     Series* series = find(field.name);
     if (series == nullptr) {
       if (static_cast<int>(series_.size()) >= kMaxSeries) {

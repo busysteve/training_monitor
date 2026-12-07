@@ -57,7 +57,8 @@ struct Grid {
 };
 
 struct DrawOptions {
-  bool follow = false;
+  // 0 fits the whole run; positive values follow the last N samples.
+  int follow_samples = 0;
 };
 
 struct Window {
@@ -65,12 +66,12 @@ struct Window {
   double xmax = 1;
 };
 
-// Follow shows at most this many samples. A shorter run shows the whole run.
-constexpr int kFollowSamples = 100;
+// Cycles 0 (fit) -> 100 -> 1000 -> 10000 -> 0.
+int next_follow_samples(int current);
 
-// Shared horizontal window. Follow keeps the last samples of the densest
-// series, capped at kFollowSamples. Fit keeps every point.
-Window x_window(const Feed& feed, int plot_dots, bool follow);
+// Shared horizontal window. follow_samples <= 0 fits every point. Positive
+// follow_samples keeps the last follow_samples points of the densest series.
+Window x_window(const Feed& feed, int follow_samples);
 
 Grid draw(const Feed& feed, int rows, int cols, DrawOptions opt = {});
 
