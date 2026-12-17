@@ -10,6 +10,9 @@ Only lines that begin with a timestamp are read. Every numeric field on the line
 
 A field that already has a chart and is missing from a later line keeps that chart. The stroke breaks across the gap and the title reads `off` until the field returns.
 
+![Screenshot](./Monitor-Screen.png)
+
+
 ## Build
 
 ```bash
